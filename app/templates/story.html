@@ -5,7 +5,7 @@
 {% block content %}
 <section>
   <article class="wrap prose">
-    <p class="eyebrow"><a class="plain" href="/stories">Stories</a> · {{ st.date }}</p>
+    <p class="eyebrow"><a class="plain" href="/stories">From Ash's journal</a> · {{ st.nice_date }}</p>
     <h1 class="page-title">{{ st.title }}</h1>
     <div class="story-body">{{ st.html|safe }}</div>
     <div class="share-row" style="justify-content:flex-start;margin-top:28px" data-share-url="{{ s.SITE_URL }}/stories/{{ st.slug }}" data-share-text="{{ st.title }} by Ash">

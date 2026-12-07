@@ -89,6 +89,26 @@ CREATE TABLE IF NOT EXISTS blocked (
     reason TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- One daily card per visitor per day (IST). The visitor is a random ID kept in a cookie and the browser.
+CREATE TABLE IF NOT EXISTS daily_draws (
+    visitor TEXT NOT NULL,
+    day TEXT NOT NULL,
+    card INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (visitor, day)
+);
+-- Stories Ash writes from her journal in the admin.
+CREATE TABLE IF NOT EXISTS journal (
+    id INTEGER PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    entry_date TEXT NOT NULL,
+    summary TEXT,
+    body TEXT NOT NULL,
+    published INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT
+);
 CREATE INDEX IF NOT EXISTS messages_order ON messages(order_id, id);
 CREATE INDEX IF NOT EXISTS comments_page ON comments(page, hidden);
 """
@@ -129,7 +149,7 @@ def conn():
 
 # Columns added after the first release; added on start if an older database lacks them.
 ORDER_COLUMNS = {
-    "paid_with": "TEXT",        # for a reading paid with a bundle credit: the bundle order's ID
+    "paid_with": "TEXT",        # retired: readings once paid with a bundle credit
     "token": "TEXT",            # secret part of the client's reading-room link
     "progress": "TEXT NOT NULL DEFAULT 'received'",  # received / reading / ready
     "reading_text": "TEXT",     # Ash's written reading (Markdown)
@@ -192,28 +212,9 @@ def is_blocked(c, email: str, phone: str) -> bool:
                           (email_key(email), phone_key(phone))).fetchone())
 
 
-def new_code(c) -> str:
-    alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-    while True:
-        code = "ASH-" + "".join(secrets.choice(alphabet) for _ in range(5))
-        if not c.execute("SELECT 1 FROM members WHERE referral_code=?", (code,)).fetchone():
-            return code
-
-
 def new_token() -> str:
     return secrets.token_urlsafe(18)
 
 
 def new_order_id() -> str:
     return "EA" + secrets.token_hex(5).upper()
-
-
-def credits_left(c, email: str) -> int:
-    """Bundle credits bought with this email (paid bundles only) minus readings already asked with them."""
-    return c.execute(CREDITS_LEFT_SQL, (email, email)).fetchone()[0]
-
-
-CREDITS_LEFT_SQL = """SELECT
-    (SELECT COALESCE(SUM(CAST(substr(reading, 8) AS INTEGER)), 0) FROM orders
-      WHERE reading LIKE 'bundle-%' AND status IN ('paid', 'delivered') AND lower(email) = lower(?))
-  - (SELECT COUNT(*) FROM orders WHERE paid_with IS NOT NULL AND lower(email) = lower(?))"""

@@ -7,7 +7,7 @@
  */
 export const CONFIG = {
   // The live website (the FastAPI app on Render). No trailing slash.
-  siteUrl: 'https://empressash.onrender.com',
+  siteUrl: 'https://empress-ash.com',
 
   // Keep false until live video/voice readings open on the website
   // (the website's LIVE_READINGS_OPEN switch). While false, readings show
@@ -17,7 +17,7 @@ export const CONFIG = {
   contact: {
     email: '', // e.g. 'hello@empressash.com'
     whatsapp: '', // digits only, e.g. '919876543210'
-    instagram: '', // full URL
+    instagram: 'https://www.instagram.com/justash__things/', // full URL
     youtube: '', // full URL
   },
 };

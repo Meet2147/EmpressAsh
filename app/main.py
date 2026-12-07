@@ -7,13 +7,13 @@ import io
 import logging
 import os
 import re
+import secrets
 import time
 from collections import defaultdict, deque
-from urllib.parse import quote
 
 import markdown as md
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -124,7 +124,15 @@ def add_comment(request: Request, page: str, name: str, body: str, website: str)
     return None
 
 
-def load_stories():
+def nice_date(iso: str) -> str:
+    try:
+        return datetime.date.fromisoformat(iso).strftime("%-d %B %Y")
+    except ValueError:
+        return iso
+
+
+def file_stories():
+    """Stories kept as Markdown files in content/stories (the older way to add them)."""
     stories = []
     if not os.path.isdir(STORIES_DIR):
         return stories
@@ -138,23 +146,42 @@ def load_stories():
             for line in head.strip().splitlines():
                 k, _, v = line.partition(":")
                 meta[k.strip()] = v.strip()
+        if meta.get("draft", "").lower() == "true":
+            continue
         stories.append({
             "slug": fn[:-3],
             "title": meta.get("title", fn[:-3].replace("-", " ").title()),
             "date": meta.get("date", ""),
             "summary": meta.get("summary", ""),
-            "draft": meta.get("draft", "").lower() == "true",
             "html": safe_markdown(body.strip()),
         })
-    return sorted([s for s in stories if not s["draft"]], key=lambda s: s["date"], reverse=True)
+    return stories
+
+
+def journal_story(row) -> dict:
+    return {"slug": row["slug"], "title": row["title"], "date": row["entry_date"], "summary": row["summary"] or "",
+            "html": safe_markdown(row["body"], ("extra", "nl2br")), "journal": True}
+
+
+def all_stories():
+    """Published stories, newest journal date first: Ash's journal entries from the admin, plus any files."""
+    with db.conn() as c:
+        rows = c.execute("SELECT * FROM journal WHERE published=1").fetchall()
+    stories = [journal_story(r) for r in rows] + file_stories()
+    for st in stories:
+        st["nice_date"] = nice_date(st["date"])
+    return sorted(stories, key=lambda st: st["date"], reverse=True)
+
 
 
 # ---------- pages ----------
 
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
+    vid = request.cookies.get(VISITOR_COOKIE, "")
+    card = todays_draw(vid, tarot.today_ist()) if VID_RE.match(vid) else None
     return render(request, "index.html", nav_page="home", featured=catalog.READINGS[:8],
-                  card=tarot.card_of_the_day(), stories=load_stories()[:3], reviews=approved_reviews(3))
+                  card=card, stories=all_stories()[:3], reviews=approved_reviews(3))
 
 
 @app.get("/about", response_class=HTMLResponse)
@@ -258,105 +285,6 @@ def checkout_submit(request: Request, slug: str, format: str = Form(...), curren
     return RedirectResponse(session["checkout_url"], status_code=303)
 
 
-# ---------- reading bundles ----------
-
-@app.get("/bundles", response_class=HTMLResponse)
-def bundles(request: Request):
-    return render(request, "bundles.html", nav_page="readings", error=None, form={"bundle": "bundle-3"})
-
-
-@app.post("/bundles", response_class=HTMLResponse)
-def bundles_submit(request: Request, bundle: str = Form(""), currency: str = Form("usd"), name: str = Form(""),
-                   email: str = Form(""), phone: str = Form(""), birthday: str = Form(""), agree: str = Form("")):
-    b = catalog.BUNDLE_BY_ID.get(bundle)
-    currency = geo.currency(request) or ("inr" if currency == "inr" else "usd")
-    form = dict(bundle=bundle, name=clean(name, 80), email=clean(email, 120), phone=clean(phone, 25),
-                birthday=clean(birthday, 10), currency=currency)
-
-    def fail(msg):
-        return render(request, "bundles.html", nav_page="readings", error=msg, form=form, status=400)
-
-    if not b:
-        return fail("Please choose a bundle.")
-    if not form["name"] or not EMAIL_RE.match(form["email"]) or not PHONE_RE.match(form["phone"]):
-        return fail("Please enter your full name, a valid email and a mobile number.")
-    if not valid_birthday(form["birthday"]):
-        return fail("Please enter your date of birth. Readings are for adults 18 and over.")
-    if agree != "yes":
-        return fail("Please confirm you've read the policies.")
-    with db.conn() as c:
-        if db.is_blocked(c, form["email"], form["phone"]):
-            return fail("We can't take a booking for these details. Please contact Ash if you think this is a mistake.")
-    amount = b[currency]
-    if not dodo.can_sell(b["id"], "credits", currency, amount):
-        return fail("Bundles open very soon. Please check back shortly.")
-    if too_many(request, "checkout", 10, 600, site_limit=200):
-        return fail("Too many attempts. Please wait a few minutes and try again.")
-
-    order_id, token = db.new_order_id(), db.new_token()
-    with db.conn() as c:
-        c.execute("""INSERT INTO orders(id, token, reading, format, currency, amount, name, email, phone, birthday)
-                     VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                  (order_id, token, b["id"], "credits", currency, amount, form["name"], form["email"], form["phone"],
-                   form["birthday"]))
-    try:
-        session = dodo.create_checkout(order_id=order_id, reading=b["id"], fmt="credits", product_name=b["name"],
-                                       amount_minor=amount * 100, currency=currency,
-                                       name=form["name"], email=form["email"], phone=form["phone"],
-                                       return_path=f"/room/{token}")
-    except dodo.PaymentError as e:
-        log.error("Bundle checkout failed for %s: %s", order_id, e)
-        with db.conn() as c:
-            c.execute("UPDATE orders SET status='failed' WHERE id=?", (order_id,))
-        return fail("We couldn't start the payment just now. Please try again, or message Ash.")
-    with db.conn() as c:
-        c.execute("UPDATE orders SET dodo_session=? WHERE id=?", (session.get("session_id"), order_id))
-    return RedirectResponse(session["checkout_url"], status_code=303)
-
-
-def render_bundle_room(request: Request, o, error=None, status=200, question=""):
-    o = refresh_payment(o)
-    with db.conn() as c:
-        left = db.credits_left(c, o["email"])
-        asked = c.execute("""SELECT token, question, status, progress, created_at FROM orders
-                             WHERE paid_with IS NOT NULL AND lower(email)=lower(?) ORDER BY created_at DESC""",
-                          (o["email"],)).fetchall()
-    return render(request, "bundle_room.html", o=o, b=catalog.BUNDLE_BY_ID[o["reading"]], left=max(left, 0),
-                  asked=asked, error=error, question=question, status=status)
-
-
-@app.post("/room/{token}/ask", response_class=HTMLResponse)
-def bundle_ask(request: Request, token: str, question: str = Form(""), website: str = Form("")):
-    """Spends one bundle credit on a new written reading, which gets its own reading room."""
-    o = order_by_token(token)
-    if not o or o["reading"] not in catalog.BUNDLE_BY_ID:
-        return render(request, "404.html", status=404)
-    q = clean(question, 1500)
-    if website:
-        return RedirectResponse(f"/room/{token}", status_code=303)
-    if o["status"] not in ("paid", "delivered"):
-        return render_bundle_room(request, o, error="Your bundle isn't paid yet.", status=400, question=q)
-    if not q:
-        return render_bundle_room(request, o, error="Please write the question you'd like Ash to read on.", status=400)
-    with db.conn() as c:
-        if db.is_blocked(c, o["email"], o["phone"]):
-            return render_bundle_room(request, o, error="This bundle can't be used. Please contact Ash.", status=403)
-    if too_many(request, "ask", 10, 600):
-        return render_bundle_room(request, o, error="Too many attempts. Please wait a few minutes.", status=429, question=q)
-    new_id, new_token = db.new_order_id(), db.new_token()
-    with db.conn() as c:
-        # One statement, so two quick submits can't spend the same credit twice.
-        cur = c.execute(f"""INSERT INTO orders(id, token, reading, format, currency, amount, name, email, phone, birthday,
-                                               question, status, paid_at, paid_with)
-                            SELECT ?,?,?,?,?,0,?,?,?,?,?,'paid',datetime('now'),?
-                            WHERE ({db.CREDITS_LEFT_SQL}) > 0""",
-                        (new_id, new_token, catalog.BUNDLE_READING, catalog.BUNDLE_FORMAT, o["currency"], o["name"],
-                         o["email"], o["phone"], o["birthday"], q, o["id"], o["email"], o["email"]))
-        if cur.rowcount != 1:
-            return render_bundle_room(request, o, error="You've used all the readings in your bundle.", status=400)
-    return RedirectResponse(f"/room/{new_token}", status_code=303)
-
-
 def refresh_payment(o):
     """The webhook usually marks orders paid first; this is a fallback check with Dodo."""
     if o["status"] == "pending" and o["dodo_session"]:
@@ -409,10 +337,8 @@ def room(request: Request, token: str):
     o = order_by_token(token)
     if not o:
         return render(request, "404.html", status=404)
-    if o["reading"] in catalog.BUNDLE_BY_ID:
-        resp = render_bundle_room(request, o)
-    else:
-        resp = render_room(request, o, reported=request.query_params.get("reported") == "1")
+    # Rooms of readings bought before bundles were retired still open, as an ordinary room.
+    resp = render_room(request, o, reported=request.query_params.get("reported") == "1")
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["X-Robots-Tag"] = "noindex"
     return resp
@@ -503,77 +429,98 @@ async def dodo_webhook(request: Request):
     return {"ok": True}
 
 
-# ---------- join: free first reading + referrals ----------
+# ---------- old links ----------
+# The free first reading, referral codes and bundles were retired. Old links shared on social media
+# land on the daily card and the readings instead of a dead page.
 
+@app.get("/join")
 @app.get("/r/{code}")
-def referral_link(code: str):
-    return RedirectResponse(f"/join?ref={quote(code.upper())}", status_code=302)
+def old_join_link(code: str = ""):
+    return RedirectResponse("/daily-card", status_code=301)
 
 
-@app.get("/join", response_class=HTMLResponse)
-def join_form(request: Request, ref: str = ""):
-    return render(request, "join.html", nav_page="join", form={"ref": clean(ref, 12).upper()}, error=None)
+@app.get("/bundles")
+def old_bundles_link():
+    return RedirectResponse("/readings", status_code=301)
 
 
-@app.post("/join", response_class=HTMLResponse)
-def join_submit(request: Request, name: str = Form(""), email: str = Form(""), phone: str = Form(""),
-                birthday: str = Form(""), question: str = Form(""), ref: str = Form(""),
-                agree: str = Form(""), website: str = Form("")):
-    form = dict(name=clean(name, 80), email=clean(email, 120), phone=clean(phone, 25),
-                birthday=clean(birthday, 10), question=clean(question, 1500), ref=clean(ref, 12).upper())
+# ---------- daily card: one random draw per visitor per day ----------
 
-    def fail(msg):
-        return render(request, "join.html", nav_page="join", form=form, error=msg, status=400)
+VISITOR_COOKIE = "ea_vid"
+VID_RE = re.compile(r"^[A-Za-z0-9_-]{20,40}$")
 
-    if website:
-        return fail("Something went wrong. Please try again.")
-    if not form["name"] or not EMAIL_RE.match(form["email"]) or not PHONE_RE.match(form["phone"]):
-        return fail("Please enter your name, a valid email and a mobile number.")
-    if not valid_birthday(form["birthday"]):
-        return fail("Please enter your date of birth. Ash only reads for adults 18 and over.")
-    if agree != "yes":
-        return fail("Please agree to receive messages from Ash so she can send your reading.")
-    if too_many(request, "join", 5, 3600, site_limit=300):
-        return fail("Too many sign-ups from here. Please try again later.")
+
+def visitor_id(request: Request) -> tuple[str, bool]:
+    """(visitor ID, is new). The ID is random and says nothing about the person."""
+    vid = request.cookies.get(VISITOR_COOKIE, "")
+    if VID_RE.match(vid):
+        return vid, False
+    return db.new_token(), True
+
+
+def keep_visitor(resp, vid: str):
+    resp.set_cookie(VISITOR_COOKIE, vid, max_age=60 * 60 * 24 * 400, httponly=True, samesite="lax",
+                    secure=settings.SITE_URL.startswith("https"))
+    return resp
+
+
+def todays_draw(vid: str, day: datetime.date):
     with db.conn() as c:
-        ekey, pkey = db.email_key(form["email"]), db.phone_key(form["phone"])
-        if db.is_blocked(c, form["email"], form["phone"]):
-            return fail("We can't register these details. Please contact Ash if you think this is a mistake.")
-        # One person, one free reading: an email or mobile number can only ever belong to one member.
-        dup = c.execute("SELECT referral_code FROM members WHERE email_key=? OR phone_key=?", (ekey, pkey)).fetchone()
-        if dup:
-            return fail("This email or mobile number is already registered, and the free first reading is "
-                        "once per person. You can still book a reading any time.")
-        referrer = None
-        if form["ref"]:
-            referrer = c.execute("SELECT id, referral_code FROM members WHERE referral_code=?", (form["ref"],)).fetchone()
-        code = db.new_code(c)
-        c.execute("""INSERT INTO members(name, email, phone, birthday, referral_code, referred_by, free_question,
-                                         email_key, phone_key) VALUES (?,?,?,?,?,?,?,?,?)""",
-                  (form["name"], form["email"], form["phone"], form["birthday"], code, 
-                   referrer["referral_code"] if referrer else None, form["question"] or None, ekey, pkey))
-        if referrer:
-            c.execute("UPDATE members SET referral_credits = referral_credits + 1 WHERE id=?", (referrer["id"],))
-    share = f"{settings.SITE_URL}/r/{code}"
-    return render(request, "joined.html", nav_page="join", name=form["name"], code=code, share=share)
+        row = c.execute("SELECT card FROM daily_draws WHERE visitor=? AND day=?", (vid, day.isoformat())).fetchone()
+    return tarot.card(row["card"], day) if row else None
 
 
-# ---------- daily card & stories (with comments) ----------
+def draw_once(vid: str, day: datetime.date) -> dict:
+    """Draws a random card for this visitor today, or returns the one already drawn. Refreshing can't redraw."""
+    with db.conn() as c:
+        # INSERT OR IGNORE keeps the first card even if two draws arrive at once.
+        c.execute("INSERT OR IGNORE INTO daily_draws(visitor, day, card) VALUES (?,?,?)",
+                  (vid, day.isoformat(), tarot.random_index()))
+        row = c.execute("SELECT card FROM daily_draws WHERE visitor=? AND day=?", (vid, day.isoformat())).fetchone()
+        if secrets.randbelow(200) == 0:  # now and then, forget draws older than a month
+            c.execute("DELETE FROM daily_draws WHERE day < ?", ((day - datetime.timedelta(days=31)).isoformat(),))
+    return tarot.card(row["card"], day)
+
+
+def render_daily(request: Request, error=None, status=200):
+    vid, new = visitor_id(request)
+    day = tarot.today_ist()
+    resp = render(request, "daily.html", nav_page="daily", card=None if new else todays_draw(vid, day), day=day,
+                  comments=comments_for(f"daily:{day.isoformat()}"), error=error, status=status)
+    return keep_visitor(resp, vid)
+
 
 @app.get("/daily-card", response_class=HTMLResponse)
 def daily_card(request: Request):
-    card = tarot.card_of_the_day()
-    return render(request, "daily.html", nav_page="daily", card=card,
-                  comments=comments_for(f"daily:{card['date'].isoformat()}"), error=None)
+    return render_daily(request)
+
+
+@app.post("/daily-card/draw")
+def daily_draw(request: Request, vid: str = Form("")):
+    """Turns over today's card. The page calls this with fetch; without JavaScript the form posts here."""
+    day = tarot.today_ist()
+    own, _ = visitor_id(request)
+    # If cookies were cleared, the browser's saved ID brings back the card already drawn today.
+    if vid != own and VID_RE.match(vid) and todays_draw(vid, day):
+        own = vid
+    card = todays_draw(own, day)
+    if not card:
+        if too_many(request, "draw", 30, 3600, site_limit=5000):
+            return JSONResponse({"error": "Too many draws from here just now. Please try again later."}, status_code=429)
+        card = draw_once(own, day)
+    if "application/json" in request.headers.get("accept", ""):
+        resp = JSONResponse({"vid": own, "day": day.isoformat(), "card": {
+            k: card[k] for k in ("name", "numeral", "arcana", "meaning", "affirmation")}})
+    else:
+        resp = RedirectResponse("/daily-card", status_code=303)
+    return keep_visitor(resp, own)
 
 
 @app.post("/daily-card", response_class=HTMLResponse)
 def daily_comment(request: Request, name: str = Form(""), body: str = Form(""), website: str = Form("")):
-    card = tarot.card_of_the_day()
-    err = add_comment(request, f"daily:{card['date'].isoformat()}", name, body, website)
+    err = add_comment(request, f"daily:{tarot.today_ist().isoformat()}", name, body, website)
     if err:
-        return render(request, "daily.html", nav_page="daily", card=card, status=400,
-                      comments=comments_for(f"daily:{card['date'].isoformat()}"), error=err)
+        return render_daily(request, error=err, status=400)
     return RedirectResponse("/daily-card#comments", status_code=303)
 
 
@@ -629,12 +576,12 @@ def review_submit(request: Request, name: str = Form(""), reading: str = Form(""
 
 @app.get("/stories", response_class=HTMLResponse)
 def stories(request: Request):
-    return render(request, "stories.html", nav_page="stories", stories=load_stories())
+    return render(request, "stories.html", nav_page="stories", stories=all_stories())
 
 
 @app.get("/stories/{slug}", response_class=HTMLResponse)
 def story(request: Request, slug: str):
-    st = next((x for x in load_stories() if x["slug"] == slug), None)
+    st = next((x for x in all_stories() if x["slug"] == slug), None)
     if not st:
         return render(request, "404.html", status=404)
     return render(request, "story.html", nav_page="stories", st=st, comments=comments_for(f"story:{slug}"), error=None)
@@ -642,7 +589,7 @@ def story(request: Request, slug: str):
 
 @app.post("/stories/{slug}", response_class=HTMLResponse)
 def story_comment(request: Request, slug: str, name: str = Form(""), body: str = Form(""), website: str = Form("")):
-    st = next((x for x in load_stories() if x["slug"] == slug), None)
+    st = next((x for x in all_stories() if x["slug"] == slug), None)
     if not st:
         return render(request, "404.html", status=404)
     err = add_comment(request, f"story:{slug}", name, body, website)
@@ -676,21 +623,6 @@ def admin(request: Request):
     return render(request, "admin.html", **admin_context())
 
 
-def lookalikes(members) -> dict:
-    """Members who share a birthday and first name with someone else: maybe the same person with a new email."""
-    groups = {}
-    for m in members:
-        first = (m["name"].split() or [""])[0].lower()
-        groups.setdefault((m["birthday"], first), []).append(m)
-    notes = {}
-    for group in groups.values():
-        if len(group) > 1:
-            for m in group:
-                others = ", ".join(o["name"] for o in group if o["id"] != m["id"])
-                notes[m["id"]] = f"Same birthday and first name as {others}"
-    return notes
-
-
 def admin_context(pay_checks=None, pay_made=None) -> dict:
     with db.conn() as c:
         members = c.execute("SELECT * FROM members ORDER BY id DESC LIMIT 500").fetchall()
@@ -703,9 +635,19 @@ def admin_context(pay_checks=None, pay_made=None) -> dict:
                                ORDER BY r.resolved, r.id DESC LIMIT 200""").fetchall()
         blocked = c.execute("SELECT * FROM blocked ORDER BY id DESC").fetchall()
         today = datetime.date.today()
-        bdays = sorted([m for m in c.execute("SELECT * FROM members").fetchall()
-                        if m["birthday"][5:7] == f"{today.month:02d}"], key=lambda m: m["birthday"][8:10])
-    return dict(members=members, lookalikes=lookalikes(members), orders=orders, comments=comments, birthdays=bdays, reviews=reviews,
+        # Birthdays of earlier sign-ups and of everyone who has paid for a reading, once per email.
+        people = c.execute("""SELECT name, email, phone, birthday FROM members
+                              UNION ALL
+                              SELECT name, email, phone, birthday FROM orders
+                              WHERE status IN ('paid', 'delivered') AND birthday IS NOT NULL""").fetchall()
+        seen, bdays = set(), []
+        for m in people:
+            if m["email"].lower() in seen or (m["birthday"] or "")[5:7] != f"{today.month:02d}":
+                continue
+            seen.add(m["email"].lower())
+            bdays.append(m)
+        bdays.sort(key=lambda m: m["birthday"][8:10])
+    return dict(members=members, orders=orders, comments=comments, birthdays=bdays, reviews=reviews,
                 reports=reports, blocked=blocked,
                 weak_password=len(settings.ADMIN_PASSWORD) < settings.ADMIN_PASSWORD_MIN,
                 month=today.strftime("%B"), today_day=f"{today.day:02d}",
@@ -792,15 +734,6 @@ def admin_review_delete(request: Request, rid: int):
     return RedirectResponse("/admin#reviews", status_code=303)
 
 
-@app.post("/admin/members/{mid}/free-done")
-def admin_free_done(request: Request, mid: int):
-    if not is_admin(request):
-        return RedirectResponse("/admin", status_code=303)
-    with db.conn() as c:
-        c.execute("UPDATE members SET free_status = CASE free_status WHEN 'done' THEN 'requested' ELSE 'done' END WHERE id=?", (mid,))
-    return RedirectResponse("/admin#members", status_code=303)
-
-
 @app.get("/admin/orders/{oid}", response_class=HTMLResponse)
 def admin_order(request: Request, oid: str, saved: int = 0):
     if not is_admin(request):
@@ -814,6 +747,71 @@ def admin_order(request: Request, oid: str, saved: int = 0):
         blocked = db.is_blocked(c, o["email"], o["phone"])
     return render(request, "admin_order.html", o=o, r=catalog.BY_ID.get(o["reading"]), f=catalog.format_by_id(o["format"]),
                   messages=room_messages(oid), saved=bool(saved), reports=reports, blocked=blocked)
+
+
+# ---------- journal stories (Ash writes them from her journal) ----------
+
+def slugify(title: str, day: str) -> str:
+    words = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60].strip("-") or "entry"
+    return f"{day}-{words}"
+
+
+def journal_page(request: Request, entry=None, error=None, saved=False, status=200):
+    with db.conn() as c:
+        entries = c.execute("SELECT id, slug, title, entry_date, published FROM journal ORDER BY entry_date DESC, id DESC").fetchall()
+    return render(request, "admin_journal.html", entries=entries, entry=entry, error=error, saved=saved,
+                  today=tarot.today_ist().isoformat(), status=status)
+
+
+@app.get("/admin/journal", response_class=HTMLResponse)
+def admin_journal(request: Request, id: int = 0, saved: int = 0):
+    if not is_admin(request):
+        return RedirectResponse("/admin", status_code=303)
+    entry = None
+    if id:
+        with db.conn() as c:
+            entry = c.execute("SELECT * FROM journal WHERE id=?", (id,)).fetchone()
+    return journal_page(request, entry=entry, saved=bool(saved))
+
+
+@app.post("/admin/journal", response_class=HTMLResponse)
+def admin_journal_save(request: Request, id: int = Form(0), title: str = Form(""), entry_date: str = Form(""),
+                       summary: str = Form(""), body: str = Form(""), published: str = Form("")):
+    """Saves a story written from one of Ash's journal entries. Unpublished entries stay private drafts."""
+    if not is_admin(request):
+        return RedirectResponse("/admin", status_code=303)
+    entry = dict(id=id, title=clean(title, 140), entry_date=clean(entry_date, 10), summary=clean(summary, 300),
+                 body=(body or "").strip()[:30000], published=1 if published == "yes" else 0)
+    try:
+        datetime.date.fromisoformat(entry["entry_date"])
+    except ValueError:
+        return journal_page(request, entry=entry, error="Please pick the date of the journal entry.", status=400)
+    if not entry["title"] or not entry["body"]:
+        return journal_page(request, entry=entry, error="Please add a title and the story.", status=400)
+    with db.conn() as c:
+        if id and c.execute("SELECT 1 FROM journal WHERE id=?", (id,)).fetchone():
+            c.execute("""UPDATE journal SET title=?, entry_date=?, summary=?, body=?, published=?, updated_at=datetime('now')
+                         WHERE id=?""", (entry["title"], entry["entry_date"], entry["summary"], entry["body"],
+                                         entry["published"], id))
+        else:
+            base = slug = slugify(entry["title"], entry["entry_date"])
+            n = 2
+            while c.execute("SELECT 1 FROM journal WHERE slug=?", (slug,)).fetchone() or \
+                    os.path.exists(os.path.join(STORIES_DIR, slug + ".md")):
+                slug, n = f"{base}-{n}", n + 1
+            id = c.execute("INSERT INTO journal(slug, title, entry_date, summary, body, published) VALUES (?,?,?,?,?,?)",
+                           (slug, entry["title"], entry["entry_date"], entry["summary"], entry["body"],
+                            entry["published"])).lastrowid
+    return RedirectResponse(f"/admin/journal?id={id}&saved=1", status_code=303)
+
+
+@app.post("/admin/journal/{jid}/delete")
+def admin_journal_delete(request: Request, jid: int):
+    if not is_admin(request):
+        return RedirectResponse("/admin", status_code=303)
+    with db.conn() as c:
+        c.execute("DELETE FROM journal WHERE id=?", (jid,))
+    return RedirectResponse("/admin/journal", status_code=303)
 
 
 @app.post("/admin/orders/{oid}/confirm-payment")

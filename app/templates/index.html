@@ -26,7 +26,7 @@
     <h1>Step into another realm</h1>
     <p class="lead">Gentle, intuitive readings with Ash, who has read the cards for more than ten years. A quiet space above the clouds to find clarity on love, career and the path ahead.</p>
     <div class="actions">
-      <a class="btn" href="/join">Claim your free first reading</a>
+      <a class="btn" href="/readings">Book a reading</a>
       <a class="btn btn-ghost" href="/daily-card">Draw today's card</a>
     </div>
   </div>
@@ -37,25 +37,16 @@
 
 <section>
   <div class="wrap split">
-    <a class="tarot-card reveal" href="/daily-card" aria-label="Today's card: {{ card.name }}">
-      <span class="tarot-numeral">{{ card.numeral }}</span>
-      <span class="tarot-star" aria-hidden="true">✦</span>
-      <span class="tarot-name">Today's card</span>
+    <a class="tarot-card reveal" href="/daily-card" aria-label="{{ 'Your card today: ' ~ card.name if card else 'Draw your card for today' }}">
+      <span class="tarot-numeral">{{ card.numeral if card else '✦' }}</span>
+      <span class="tarot-star" aria-hidden="true">{{ '☾' if card else '✦' }}</span>
+      <span class="tarot-name">{{ card.name if card else "Today's card" }}</span>
     </a>
     <div class="reveal">
       <p class="eyebrow">Card of the day</p>
-      <h2>Your card is waiting</h2>
-      <p class="muted">Each day the deck offers one card to everyone who visits. Turn it over, sit with its message, and share what it stirs in you with the circle.</p>
-      <a class="btn" href="/daily-card">Reveal today's card</a>
-    </div>
-  </div>
-</section>
-
-<section style="padding-top:0">
-  <div class="wrap">
-    <div class="card offer reveal">
-      <div><p class="eyebrow">For new visitors</p><h3>Your first reading is free</h3><p class="muted" style="margin:6px 0 0">Join the circle with your email, mobile and birthday. You'll get a free first reading, a birthday reading gift, and a code to share with friends.</p></div>
-      <a class="btn" href="/join">Join &amp; claim</a>
+      <h2>{{ 'Your card today' if card else 'Your card is waiting' }}</h2>
+      <p class="muted">{% if card %}You drew {{ card.name }}. Carry its affirmation with you: <em>{{ card.affirmation }}</em>{% else %}Each day, draw one card from the full 78-card deck, with an affirmation to carry with you. One draw a day; a new card waits after midnight.{% endif %}</p>
+      <a class="btn" href="/daily-card">{{ 'See your card' if card else "Draw today's card" }}</a>
     </div>
   </div>
 </section>
@@ -118,7 +109,7 @@
     <h2 class="center">From Ash's journal</h2>
     <div class="grid" style="margin-top:28px">
       {% for st in stories %}
-      <a class="card reveal plain" href="/stories/{{ st.slug }}"><p class="eyebrow">{{ st.date }}</p><h3>{{ st.title }}</h3><p class="muted">{{ st.summary }}</p></a>
+      <a class="card reveal plain" href="/stories/{{ st.slug }}"><p class="eyebrow">Journal · {{ st.nice_date }}</p><h3>{{ st.title }}</h3><p class="muted">{{ st.summary }}</p></a>
       {% endfor %}
     </div>
   </div>

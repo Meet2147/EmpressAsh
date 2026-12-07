@@ -7,14 +7,15 @@ Website for EmpressAsh: tarot, oracle and rune readings with Ash. A small Python
 - **Readings:** 16 spreads, each with its own page, in three formats (video, voice, written) with INR and USD prices. The currency follows the visitor's location (INR in India, USD elsewhere), looked up from their IP address with an offline country database; the time zone is only a fallback. Checkout uses the same rule on the server, so visitors outside India can't pay the INR price.
 - **Checkout:** the client fills in name, email, mobile, date of birth and question; the server creates a Dodo Payments checkout for the exact price and sends them to pay. Dodo's webhook marks the order paid. Live video/voice readings show "Coming soon" until `LIVE_READINGS_OPEN=true`; after paying for a live reading the client is sent to `CAL_LINK` to pick a time.
 - **Reading room (`/room/<private link>`):** after paying, the client lands on their own private page. It shows progress (received, Ash is reading, ready), Ash's written reading with an optional voice or video link, and a message thread with Ash. For live sessions it shows the Cal.com calendar right on the page. Rooms are remembered on the client's device under **My readings** (`/my-readings`). Ash writes readings and replies from **Admin → Orders → Write reading**.
-- **Join the circle (`/join`):** collects name, email, mobile and birthday for a free first reading and birthday gifts. Each member gets a referral code and link (`/r/CODE`); when a friend joins with it, the member earns a free-reading credit.
+- **No free readings or bundles:** both were retired (December 2026 call). Old `/join`, `/r/CODE` and `/bundles` links redirect to the daily card and the readings.
 - **Readings as tarot cards:** each spread is a card that is dealt in as it scrolls into view, tilts and glows under the cursor, and turns over to show its formats and prices.
-- **Daily card (`/daily-card`):** one card from the 78-card deck per day (IST), with a flip animation, share buttons (WhatsApp, LinkedIn, and a "Save image" that opens the phone's share sheet for Instagram) and comments.
+- **Daily card (`/daily-card`):** each visitor draws one random card from the full 78-card deck, with its own affirmation. One draw a day: the server keeps the draw against a random visitor ID (cookie, also kept in the browser's storage so clearing cookies doesn't give a new card), and a new draw opens at midnight IST. Flip animation, share buttons (WhatsApp, LinkedIn, and a "Save image" that opens the phone's share sheet for Instagram) and comments.
 - **Ask the cards (`/practice`):** visitors shuffle the deck, pick three cards from a fan, write their own reading, then reveal each card's meaning. Shareable as an image, with a comment thread.
 - **Reviews (`/reviews`):** clients leave a review; it appears on the site and homepage only after Ash publishes it in the admin.
-- **Stories (`/stories`):** Markdown files in `content/stories/`, with comments. See `content/stories/README.md`.
-- **Admin (`/admin`):** password login; orders, members, birthdays this month (with ready-to-send WhatsApp and email birthday messages), reviews to publish, comments (hide/show), mark readings delivered, CSV export of members and orders.
-- Wand cursor, 18+ check on first visit, WhatsApp button, dark 1800s theme in Ash's palette.
+- **Stories (`/stories`):** written from Ash's own journal entries. Ash writes them in **Admin → Journal stories** (entry date, title, story; draft or published). Markdown files in `content/stories/` still work too. Comments on each story.
+- **Instagram button:** a floating button opens a popup that sends people to their daily card (and to Ash's Instagram when `INSTAGRAM_URL` is set). Visitors arriving from Instagram see it once a day; link Ash's bio to `https://empress-ash.com/?from=instagram`.
+- **Admin (`/admin`):** password login; orders, journal stories, earlier sign-ups, birthdays of clients this month (with ready-to-send WhatsApp and email birthday messages), reviews to publish, comments (hide/show), mark readings delivered, CSV export of members and orders.
+- Wand cursor, drifting embers, snow and a few dragonflies, 18+ check on first visit, WhatsApp button, dark 1800s theme in Ash's palette.
 
 ## Security and safety
 
@@ -53,7 +54,7 @@ Without Dodo settings the site works, and checkout says online payment is being 
 
 | Variable | What to put |
 |---|---|
-| `SITE_URL` | e.g. `https://empressash.onrender.com` (later your own domain) |
+| `SITE_URL` | `https://empress-ash.com` (set in `render.yaml`) |
 | `ADMIN_PASSWORD` | a long password for `/admin` |
 | `DODO_PAYMENTS_API_KEY` | API key from Dodo (Developer → API keys). Never put it in code or chat. |
 | `DODO_PAYMENTS_MODE` | `test_mode` while testing, `live_mode` to take real payments |
@@ -62,9 +63,21 @@ Without Dodo settings the site works, and checkout says online payment is being 
 | `LIVE_READINGS_OPEN` | `false` until live calls launch, then `true` |
 | `CAL_LINK` | Cal.com event link for live sessions, e.g. `https://cal.com/ash/reading` (see below) |
 | `CONTACT_EMAIL`, `CONTACT_PHONE`, `CONTACT_WHATSAPP` | public contact details; WhatsApp as digits, e.g. `919876543210` |
-| `INSTAGRAM_URL`, `YOUTUBE_URL`, `TELEGRAM_URL` | social links (optional) |
+| `INSTAGRAM_URL` | Ash's Instagram, set in `render.yaml` |
+| `YOUTUBE_URL`, `TELEGRAM_URL` | social links (optional) |
 
 `SECRET_KEY` is generated by Render automatically.
+
+### Domain: empress-ash.com (GoDaddy)
+
+`render.yaml` adds `empress-ash.com` to the live service (Render adds `www.empress-ash.com` and redirects it to the main address). In GoDaddy, **Domain → DNS → DNS Records**:
+
+| Type | Name | Value |
+|---|---|---|
+| A | `@` | `216.24.57.1` (Render) |
+| CNAME | `www` | the live service's `….onrender.com` address |
+
+Delete any other `A` record on `@` (GoDaddy's parked page) and any `AAAA` records. Render then verifies the domain and issues the HTTPS certificate. In Dodo, point the webhook at `https://empress-ash.com/webhooks/dodo`.
 
 ### Free 1:1 video with Cal.com
 

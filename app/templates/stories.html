@@ -6,10 +6,10 @@
   <div class="wrap">
     <p class="eyebrow">Stories</p>
     <h1 class="page-title">From Ash's journal</h1>
-    <p class="muted" style="max-width:640px">Personal stories, reflections and lessons from the cards.</p>
+    <p class="muted" style="max-width:640px">Every story here begins as a page in Ash's own journal: the readings that stayed with her, the cards that kept turning up, and what they taught her.</p>
     <div class="grid" style="margin-top:28px">
       {% for st in stories %}
-      <a class="card reveal plain" href="/stories/{{ st.slug }}"><p class="eyebrow">{{ st.date }}</p><h3>{{ st.title }}</h3><p class="muted">{{ st.summary }}</p><p class="fine">Read story →</p></a>
+      <a class="card reveal plain" href="/stories/{{ st.slug }}"><p class="eyebrow">Journal · {{ st.nice_date }}</p><h3>{{ st.title }}</h3><p class="muted">{{ st.summary }}</p><p class="fine">Read story →</p></a>
       {% else %}
       <p class="muted">Ash's first stories are coming soon.</p>
       {% endfor %}

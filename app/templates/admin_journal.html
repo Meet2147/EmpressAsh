@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Journal stories · Admin{% endblock %}
+{% block content %}
+<section class="admin"><div class="wrap prose">
+  <p><a class="plain" href="/admin">← Dashboard</a></p>
+  <h1 class="page-title">Stories from your journal</h1>
+  <p class="muted">Each story starts from one of your journal entries: copy the entry in, or retell it in your own words. Readers see the date of the entry, so stories read like pages from your journal. Leave "Publish" unticked to keep a story as a private draft.</p>
+
+  <h2 id="write">{{ 'Edit story' if entry and entry.id else 'Write a new story' }}</h2>
+  {% if saved %}<p class="note" role="status">Saved.{% if entry and entry.published %} It's live on <a href="/stories/{{ entry.slug }}" target="_blank" rel="noopener">the stories page</a>.{% else %} It's a draft, so only you can see it here.{% endif %}</p>{% endif %}
+  <form class="card form" method="post" action="/admin/journal">
+    {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+    <input type="hidden" name="id" value="{{ entry.id if entry and entry.id else 0 }}">
+    <label for="j-date">Date of the journal entry</label>
+    <input id="j-date" name="entry_date" type="date" required value="{{ entry.entry_date if entry else today }}">
+    <label for="j-title">Title</label>
+    <input id="j-title" name="title" maxlength="140" required placeholder="The night the Moon card found me" value="{{ entry.title if entry else '' }}">
+    <label for="j-summary">One line for the stories list (optional)</label>
+    <input id="j-summary" name="summary" maxlength="300" value="{{ entry.summary if entry and entry.summary else '' }}">
+    <label for="j-body">The story</label>
+    <textarea id="j-body" name="body" rows="16" required placeholder="Dear journal… Leave a blank line between paragraphs. **bold** and *italic* work.">{{ entry.body if entry else '' }}</textarea>
+    <label class="check"><input type="checkbox" name="published" value="yes" {% if entry and entry.published %}checked{% endif %}> Publish on the website</label>
+    <p><button class="btn" type="submit">Save story</button>{% if entry and entry.id %} <a class="btn btn-ghost" href="/admin/journal">Write a new one instead</a>{% endif %}</p>
+  </form>
+  {% if entry and entry.id %}
+  <form method="post" action="/admin/journal/{{ entry.id }}/delete" data-confirm="Delete this story for good?"><button class="btn btn-small btn-ghost">Delete this story</button></form>
+  {% endif %}
+
+  <h2 id="entries">Your stories</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Entry date</th><th>Title</th><th>Status</th><th></th></tr>
+    {% for e in entries %}
+    <tr{% if not e.published %} class="pending-row"{% endif %}><td>{{ e.entry_date }}</td><td>{{ e.title }}</td><td>{{ 'Published' if e.published else 'Draft' }}</td>
+      <td class="actions"><a class="btn btn-small btn-ghost" href="/admin/journal?id={{ e.id }}#write">Edit</a>{% if e.published %} <a class="btn btn-small btn-ghost" href="/stories/{{ e.slug }}" target="_blank" rel="noopener">View</a>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">No stories yet. Your first one is a journal entry away.</td></tr>{% endfor %}
+  </table></div>
+</div></section>
+{% endblock %}

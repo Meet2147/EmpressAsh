@@ -21,7 +21,7 @@
   var cur = document.documentElement.classList.contains("inr") ? "inr" : "usd";
   $all("[data-currency-input]").forEach(function (i) { i.value = cur; });
 
-  /* ---------- Drifting embers, snow and bokeh (like the reference reel) ---------- */
+  /* ---------- Drifting embers, snow and bokeh, and a few dragonflies ---------- */
   var canvas = $(".motes");
   if (canvas && canvas.getContext) {
     var ctx = canvas.getContext("2d"), dpr = Math.min(window.devicePixelRatio || 1, 2), W = 0, H = 0, parts = [];
@@ -41,6 +41,65 @@
     var n = window.innerWidth < 700 ? 32 : 64;
     for (var i = 0; i < n; i++) parts.push(make(i % 3 === 0 ? "snow" : "ember", true));
     for (var j = 0; j < (window.innerWidth < 700 ? 4 : 8); j++) parts.push(make("bokeh", true));
+
+    // Dragonflies: dart to a spot, hover with buzzing wings, dart again. Few and faint, so they stay in the background.
+    var flies = [];
+    var pickTarget = function (f) {
+      f.tx = W * (0.06 + Math.random() * 0.88); f.ty = H * (0.08 + Math.random() * 0.8);
+      f.hover = 60 + Math.random() * 220;  // frames to hover once it arrives
+    };
+    var makeFly = function (k) {
+      var f = { x: Math.random() * W, y: Math.random() * H * 0.8, vx: 0, vy: 0, a: Math.random() * 6.28,
+                size: 1.15 + Math.random() * 0.5, phase: Math.random() * 6.28, hue: k % 2 };
+      pickTarget(f); return f;
+    };
+    for (var q = 0; q < (window.innerWidth < 700 ? 2 : 3); q++) flies.push(makeFly(q));
+    var moveFly = function (f, t) {
+      var dx = f.tx - f.x, dy = f.ty - f.y, d = Math.sqrt(dx * dx + dy * dy);
+      if (d > 6) {  // darting: quick acceleration, a little drag
+        f.vx = f.vx * 0.9 + (dx / d) * 0.55; f.vy = f.vy * 0.9 + (dy / d) * 0.55;
+      } else {      // hovering: slow drift and bob
+        f.vx *= 0.8; f.vy *= 0.8;
+        f.x += Math.sin(t / 260 + f.phase) * 0.15; f.y += Math.cos(t / 330 + f.phase) * 0.12;
+        if (--f.hover <= 0) pickTarget(f);
+      }
+      f.x += f.vx; f.y += f.vy;
+      var sp = Math.abs(f.vx) + Math.abs(f.vy);
+      if (sp > 0.4) {  // face where it's flying, turning smoothly
+        var want = Math.atan2(f.vy, f.vx), diff = Math.atan2(Math.sin(want - f.a), Math.cos(want - f.a));
+        f.a += diff * 0.18;
+      }
+    };
+    var wing = function (len, wid, ang, flap) {
+      ctx.save(); ctx.rotate(ang); ctx.scale(1, flap);
+      ctx.beginPath(); ctx.ellipse(len / 2, 0, len / 2, wid / 2, 0, 0, 6.283); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    };
+    var drawFly = function (f, t) {
+      var s = f.size, hov = Math.abs(f.vx) + Math.abs(f.vy) < 0.4;
+      ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.a);
+      ctx.globalAlpha = 0.85;
+      // Wings blur as they beat: the flap squashes each pair in turn.
+      var beat = t / (hov ? 22 : 16) + f.phase, f1 = 0.35 + 0.65 * Math.abs(Math.sin(beat)), f2 = 0.35 + 0.65 * Math.abs(Math.cos(beat));
+      ctx.fillStyle = f.hue ? "rgba(190, 225, 210, 0.16)" : "rgba(220, 205, 235, 0.15)";
+      ctx.strokeStyle = "rgba(248, 215, 148, 0.32)"; ctx.lineWidth = 0.6;
+      wing(17 * s, 4.6 * s, -1.75, f1); wing(17 * s, 4.6 * s, 1.75, f1);   // fore wings
+      ctx.translate(-3 * s, 0);
+      wing(15 * s, 5.2 * s, -1.95, f2); wing(15 * s, 5.2 * s, 1.95, f2);   // hind wings
+      ctx.translate(3 * s, 0);
+      // Body: head, thorax, and a long, slender tail with faint gold bands.
+      var g = ctx.createLinearGradient(6 * s, 0, -24 * s, 0);
+      g.addColorStop(0, f.hue ? "rgba(147, 160, 82, 0.95)" : "rgba(128, 97, 114, 0.95)");
+      g.addColorStop(0.35, "rgba(64, 120, 110, 0.9)"); g.addColorStop(1, "rgba(40, 65, 57, 0.6)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(1 * s, 0, 4 * s, 2.1 * s, 0, 0, 6.283); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-2 * s, -1.2 * s); ctx.lineTo(-24 * s, -0.5 * s); ctx.lineTo(-24 * s, 0.5 * s); ctx.lineTo(-2 * s, 1.2 * s); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "rgba(248, 215, 148, 0.35)"; ctx.lineWidth = 0.5;
+      for (var b = 1; b < 6; b++) { ctx.beginPath(); ctx.moveTo(-2 * s - b * 3.8 * s, -1 * s); ctx.lineTo(-2 * s - b * 3.8 * s, 1 * s); ctx.stroke(); }
+      ctx.fillStyle = "rgba(248, 215, 148, 0.85)";
+      ctx.beginPath(); ctx.arc(5.6 * s, -1.3 * s, 1.3 * s, 0, 6.283); ctx.arc(5.6 * s, 1.3 * s, 1.3 * s, 0, 6.283); ctx.fill();
+      ctx.restore();
+    };
     var draw = function (t) {
       ctx.clearRect(0, 0, W, H);
       for (var k = 0; k < parts.length; k++) {
@@ -64,6 +123,7 @@
           ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
         }
       }
+      for (var m = 0; m < flies.length; m++) drawFly(flies[m], t);
     };
     var step = function (t) {
       for (var k = 0; k < parts.length; k++) {
@@ -73,6 +133,7 @@
         if (p.y < -40 || p.y > H + 40 || p.x > W + 40) parts[k] = make(p.kind, false);
         if (parts[k].x > W + 40) parts[k].x = -20;
       }
+      for (var m = 0; m < flies.length; m++) moveFly(flies[m], t);
       draw(t);
       if (!document.hidden) raf = requestAnimationFrame(step);
     };
@@ -105,17 +166,78 @@
     var first = $("[data-age=yes]", gate); if (first) first.focus();
   }
 
-  /* ---------- Daily card flip ---------- */
-  var flip = $("[data-flip]");
-  if (flip) {
-    var reveal = function () {
-      flip.classList.add("flipped");
-      flip.setAttribute("aria-label", "Today's card is turned over");
-      var m = $("[data-meaning]"); if (m) { m.hidden = false; }
-      store("ea-flipped", new Date().toDateString());
+  /* ---------- Daily card: one random draw a day ---------- */
+  // The server keeps each visitor's draw for the day, so refreshing shows the same card.
+  // The visitor ID is also kept here, so clearing cookies doesn't give a second draw.
+  var daily = $("[data-daily]");
+  if (daily) {
+    var flip = $("[data-flip]", daily), form = $("[data-draw-form]", daily), day = daily.getAttribute("data-day");
+    var vidInput = $("[data-vid]", daily), errBox = $("[data-draw-error]");
+    if (vidInput) vidInput.value = store("ea-vid") || "";
+    var fill = function (card) {
+      $all("[data-f]").forEach(function (el) { el.textContent = card[el.getAttribute("data-f")] || ""; });
+      var text = "My card of the day from EmpressAsh: " + card.name, row = $(".share-row", daily);
+      if (row) {
+        row.setAttribute("data-share-text", text);
+        var wa = $("[data-wa]", row); if (wa) wa.href = "https://wa.me/?text=" + encodeURIComponent(text + " " + row.getAttribute("data-share-url"));
+        var img = $("[data-card-image]", row);
+        if (img) { img.setAttribute("data-numeral", card.numeral); img.setAttribute("data-name", card.name); img.setAttribute("data-meaning", card.affirmation); }
+      }
+      $("h1", daily).textContent = "Your card for today";
+      var intro = $("[data-intro]", daily); if (intro) intro.textContent = "This is the card you drew today. A new card waits for you after midnight (India time).";
     };
-    flip.addEventListener("click", reveal);
-    if (store("ea-flipped") === new Date().toDateString()) reveal();
+    var reveal = function (card, quick) {
+      fill(card);
+      flip.type = "button";
+      flip.setAttribute("aria-label", "Your card for today: " + card.name);
+      if (quick) flip.classList.add("no-anim");
+      flip.classList.add("flipped");
+      setTimeout(function () { var m = $("[data-meaning]"); if (m) m.hidden = false; }, quick ? 0 : 650);
+    };
+    var busy = false;
+    var drawDaily = function (quick) {
+      if (busy) return; busy = true;
+      flip.classList.add("drawing");
+      fetch("/daily-card/draw", { method: "POST", headers: { Accept: "application/json" }, credentials: "same-origin", body: new FormData(form) })
+        .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || "error"); return d; }); })
+        .then(function (d) {
+          store("ea-vid", d.vid); store("ea-drawn", d.day);
+          flip.classList.remove("drawing");
+          reveal(d.card, quick);
+        })
+        .catch(function (e) {
+          busy = false; flip.classList.remove("drawing");
+          if (errBox) { errBox.textContent = e.message && e.message !== "error" ? e.message : "The card wouldn't turn just now. Please try again."; errBox.hidden = false; }
+        });
+    };
+    if (daily.getAttribute("data-drawn") === "yes") busy = true;
+    else if (store("ea-drawn") === day && store("ea-vid")) drawDaily(true);  // already drawn today on this device
+    if (form && "fetch" in window) form.addEventListener("submit", function (e) { e.preventDefault(); drawDaily(false); });
+  }
+
+  /* ---------- Instagram button: a popup that sends people to their daily reading ---------- */
+  var pop = $("[data-insta-pop]"), popBtn = $("[data-insta-open]");
+  if (pop && popBtn && pop.showModal) {
+    var todayIST = function () { return new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); };
+    var openPop = function () {
+      if (store("ea-drawn") === todayIST()) {
+        $("[data-insta-title]", pop).textContent = "You've drawn today's card";
+        $("[data-insta-text]", pop).textContent = "Come back to it whenever you need its affirmation. A new card waits after midnight.";
+        $("[data-insta-go]", pop).textContent = "See your card";
+      }
+      if (!pop.open) pop.showModal();
+    };
+    popBtn.addEventListener("click", openPop);
+    pop.addEventListener("click", function (e) { if (e.target === pop) pop.close(); });  // tap outside to close
+    // Visitors arriving from Instagram (a link in Ash's bio or stories) see it once a day, after the age check.
+    var fromIG = /instagram\.com/i.test(document.referrer) || /[?&](utm_source=instagram|from=(instagram|ig))\b/i.test(location.search);
+    if (fromIG && store("ea-insta-shown") !== todayIST() && location.pathname !== "/daily-card") {
+      store("ea-insta-shown", todayIST());
+      var waitGate = function () { if ($(".gate")) setTimeout(waitGate, 400); else setTimeout(openPop, 700); };
+      waitGate();
+    } else if (store("ea-drawn") !== todayIST()) popBtn.classList.add("nudge");
+  } else if (popBtn) {
+    popBtn.addEventListener("click", function () { location.href = "/daily-card"; });
   }
 
   /* ---------- Share image (for Instagram stories and posts) ---------- */
