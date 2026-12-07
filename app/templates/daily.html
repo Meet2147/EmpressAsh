@@ -1,31 +1,39 @@
 {% extends "base.html" %}
 {% from "_macros.html" import comments_block with context %}
 {% block title %}Card of the day · EmpressAsh{% endblock %}
-{% block description %}Draw today's tarot card with Ash and share what it means to you.{% endblock %}
+{% block description %}Draw your tarot card for today from the full 78-card deck, with an affirmation to carry with you.{% endblock %}
 {% block content %}
+{% set share_url = s.SITE_URL ~ '/daily-card' %}
 <section>
-  <div class="wrap center">
-    <p class="eyebrow">Card of the day · {{ card.date.strftime('%-d %B %Y') }}</p>
-    <h1 class="page-title">Draw your card</h1>
-    <p class="muted" style="max-width:560px;margin:0 auto 32px">Take a breath, hold a question in your mind, and turn the card over.</p>
-    <button class="flip" type="button" aria-label="Turn over today's card" data-flip>
-      <span class="flip-inner">
-        <span class="tarot-card back" aria-hidden="true"><span class="tarot-star">✦</span><span class="tarot-name">EmpressAsh</span></span>
-        <span class="tarot-card front"><span class="tarot-numeral">{{ card.numeral }}</span><span class="tarot-star" aria-hidden="true">☾</span><span class="tarot-name">{{ card.name }}</span></span>
-      </span>
-    </button>
-    <div class="card-meaning" data-meaning hidden>
-      <p class="eyebrow">{{ card.arcana }}</p>
-      <h2>{{ card.name }}</h2>
-      <p class="lead-left center">{{ card.meaning }}</p>
-      <div class="share-row" data-share-url="{{ s.SITE_URL }}/daily-card" data-share-text="My card of the day from EmpressAsh: {{ card.name }}">
+  <div class="wrap center daily" data-daily data-day="{{ day.isoformat() }}" data-drawn="{{ 'yes' if card else 'no' }}">
+    <p class="eyebrow">Card of the day · {{ day.strftime('%-d %B %Y') }}</p>
+    <h1 class="page-title">{% if card %}Your card for today{% else %}Draw your card{% endif %}</h1>
+    <p class="muted daily-intro" data-intro style="max-width:560px;margin:0 auto 32px">{% if card %}This is the card you drew today. A new card waits for you after midnight (India time).{% else %}Take a breath, hold a question in your mind, and draw one card from the full deck. You get one draw a day, so let it be the one.{% endif %}</p>
+    <form method="post" action="/daily-card/draw" data-draw-form>
+      <input type="hidden" name="vid" value="" data-vid>
+      <button class="flip{% if card %} flipped{% endif %}" type="{{ 'button' if card else 'submit' }}" aria-label="{{ 'Your card for today: ' ~ card.name if card else 'Draw your card for today' }}" data-flip>
+        <span class="flip-inner">
+          <span class="tarot-card back" aria-hidden="true"><span class="tarot-star">✦</span><span class="tarot-name">EmpressAsh</span></span>
+          <span class="tarot-card front"><span class="tarot-numeral" data-f="numeral">{{ card.numeral if card }}</span><span class="tarot-star" aria-hidden="true">☾</span><span class="tarot-name" data-f="name">{{ card.name if card }}</span></span>
+        </span>
+      </button>
+    </form>
+    <p class="form-error" role="alert" data-draw-error hidden></p>
+    <div class="card-meaning" data-meaning {% if not card %}hidden{% endif %}>
+      <p class="eyebrow" data-f="arcana">{{ card.arcana if card }}</p>
+      <h2 data-f="name">{{ card.name if card }}</h2>
+      <p class="affirmation"><span class="fine">Your affirmation</span><span data-f="affirmation">{{ card.affirmation if card }}</span></p>
+      <p class="lead-left center" data-f="meaning">{{ card.meaning if card }}</p>
+      {% set text = 'My card of the day from EmpressAsh: ' ~ (card.name if card else '') %}
+      <div class="share-row" data-share-url="{{ share_url }}" data-share-text="{{ text }}">
         <button class="btn btn-small" type="button" data-share="native">Share</button>
-        <a class="btn btn-small btn-ghost" target="_blank" rel="noopener" href="https://wa.me/?text={{ ('My card of the day from EmpressAsh: ' ~ card.name ~ ' ' ~ s.SITE_URL ~ '/daily-card')|urlencode }}">WhatsApp</a>
-        <a class="btn btn-small btn-ghost" target="_blank" rel="noopener" href="https://www.linkedin.com/sharing/share-offsite/?url={{ (s.SITE_URL ~ '/daily-card')|urlencode }}">LinkedIn</a>
+        <a class="btn btn-small btn-ghost" target="_blank" rel="noopener" data-wa href="https://wa.me/?text={{ (text ~ ' ' ~ share_url)|urlencode }}">WhatsApp</a>
+        <a class="btn btn-small btn-ghost" target="_blank" rel="noopener" href="https://www.linkedin.com/sharing/share-offsite/?url={{ share_url|urlencode }}">LinkedIn</a>
         <button class="btn btn-small btn-ghost" type="button" data-share="copy">Copy link</button>
-        <button class="btn btn-small btn-ghost" type="button" data-card-image data-title="Card of the day · {{ card.date.strftime('%-d %B %Y') }}" data-numeral="{{ card.numeral }}" data-name="{{ card.name }}" data-meaning="{{ card.meaning }}">Save image for Instagram</button>
+        <button class="btn btn-small btn-ghost" type="button" data-card-image data-title="Card of the day · {{ day.strftime('%-d %B %Y') }}" data-numeral="{{ card.numeral if card }}" data-name="{{ card.name if card }}" data-meaning="{{ card.affirmation if card }}">Save image for Instagram</button>
       </div>
       <p class="fine">On a phone, "Save image" opens your share sheet so you can post it straight to your Instagram story. Tag Ash when you do.</p>
+      <p class="fine">Come back tomorrow for a new card. It resets at midnight, India time.</p>
     </div>
   </div>
 </section>

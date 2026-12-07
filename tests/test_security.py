@@ -136,7 +136,7 @@ def test_security_headers(client):
 
 
 def test_big_request_refused(client):
-    r = client.post("/join", content=b"x" * (300 * 1024), headers={"content-type": "application/x-www-form-urlencoded"})
+    r = client.post("/practice", content=b"x" * (300 * 1024), headers={"content-type": "application/x-www-form-urlencoded"})
     assert r.status_code == 413
 
 
@@ -168,13 +168,10 @@ def test_abusive_comment_held(client):
     assert not looks_abusive("grapes and a cockatoo")
 
 
-def test_blocked_person_cannot_book_or_join(client):
+def test_blocked_person_cannot_book(client):
     with db.conn() as c:
         c.execute("INSERT INTO blocked(email_key, phone_key, name) VALUES (?,?,?)",
                   (db.email_key("bad.guy@gmail.com"), db.phone_key("+91 99999 00000"), "Bad"))
-    r = client.post("/join", data={"name": "B", "email": "badguy+x@gmail.com", "phone": "9999900000",
-                                   "birthday": "1990-01-01", "agree": "yes"})
-    assert "register these details" in r.text
     r = client.post("/checkout/yes-no", data={"format": "written", "name": "B", "email": "bad.guy@gmail.com",
                                               "phone": "+1 555 999 9900 000", "birthday": "1990-01-01",
                                               "question": "q", "agree": "yes"})

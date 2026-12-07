@@ -184,6 +184,23 @@ section { padding: clamp(56px, 9vw, 110px) 0; }
 .footer-links a:hover { color: var(--text); }
 
 /* WhatsApp */
+/* Instagram daily-reading button and its popup */
+.insta-btn { position: fixed; right: 22px; bottom: 86px; z-index: 30; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; border: 0; cursor: pointer; color: #fff;
+  background: radial-gradient(circle at 30% 110%, #f8d794 0%, #c4627a 45%, #806172 65%, #372c41 100%); box-shadow: 0 8px 26px rgba(0,0,0,0.35), 0 0 0 1px rgba(248,215,148,0.35); }
+.insta-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.insta-btn.nudge { animation: insta-nudge 2.6s ease-in-out 1s 3; }
+@keyframes insta-nudge { 0%, 100% { transform: none; } 10% { transform: rotate(-10deg) scale(1.08); } 20% { transform: rotate(8deg) scale(1.08); } 30% { transform: none; } }
+.insta-pop { width: min(420px, calc(100vw - 32px)); padding: 30px 26px 24px; text-align: center; color: var(--text); border: 1px solid rgba(248, 215, 148, 0.45); border-radius: 14px;
+  background: radial-gradient(circle at 50% 0, rgba(248, 215, 148, 0.14), transparent 60%), linear-gradient(180deg, #284139, #1c1a26); box-shadow: 0 30px 80px rgba(0,0,0,0.6); }
+.insta-pop::backdrop { background: rgba(4, 3, 5, 0.72); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.insta-pop h2 { margin: 4px 0 8px; font-size: 1.6rem; }
+.insta-pop p { margin: 8px 0; }
+.insta-close { position: absolute; top: 8px; right: 12px; background: none; border: 0; color: var(--muted); font-size: 1.8rem; cursor: pointer; line-height: 1; }
+.insta-card { width: 74px; aspect-ratio: 7 / 12; margin: 0 auto 14px; border-radius: 8px; display: grid; place-items: center; color: var(--gold); font-size: 1.8rem;
+  border: 1px solid rgba(248, 215, 148, 0.55); background: repeating-linear-gradient(45deg, rgba(248,215,148,0.06) 0 6px, transparent 6px 12px), linear-gradient(160deg, var(--indigo), var(--emerald));
+  box-shadow: 0 0 30px rgba(248, 215, 148, 0.2); animation: insta-float 4s ease-in-out infinite; }
+@keyframes insta-float { 50% { transform: translateY(-5px) rotate(2deg); } }
+@media (prefers-reduced-motion: reduce) { .insta-card, .insta-btn.nudge { animation: none; } }
 .whatsapp { position: fixed; right: 18px; bottom: 18px; z-index: 30; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: #25d366; color: #fff; box-shadow: 0 8px 26px rgba(0,0,0,0.35); }
 
 /* Age gate */
@@ -288,6 +305,15 @@ a.plain:hover { color: var(--gold); }
 .flip.flipped .flip-inner { transform: rotateY(180deg); }
 .tarot-card.back { background: repeating-linear-gradient(45deg, rgba(248,215,148,0.05) 0 8px, transparent 8px 16px), linear-gradient(160deg, var(--indigo), var(--emerald)); }
 .card-meaning { max-width: 640px; margin: 0 auto; }
+.flip.flipped { cursor: default; }
+.flip.no-anim .flip-inner { transition: none; }
+.flip.drawing .flip-inner { animation: card-shiver 0.6s ease-in-out infinite; }
+@keyframes card-shiver { 25% { transform: rotate(-2deg) translateY(-4px); } 75% { transform: rotate(2deg) translateY(-4px); } }
+.affirmation { margin: 18px auto 20px; padding: 18px 22px; border: 1px solid rgba(248, 215, 148, 0.35); border-radius: 12px;
+  background: radial-gradient(circle at 50% 0, rgba(248, 215, 148, 0.12), transparent 70%), rgba(55, 44, 65, 0.35); }
+.affirmation .fine { display: block; letter-spacing: 0.16em; text-transform: uppercase; color: var(--olive); margin-bottom: 6px; }
+.affirmation [data-f] { font-family: var(--display); font-style: italic; font-size: 1.45rem; line-height: 1.35; color: var(--gold); }
+@media (prefers-reduced-motion: reduce) { .flip.drawing .flip-inner { animation: none; } }
 
 /* Comments and stories */
 .comments { margin-top: 48px; }
@@ -600,24 +626,5 @@ h1, h2 { letter-spacing: 0.015em; text-shadow: 0 0 40px rgba(248, 215, 148, 0.12
 @media (max-width: 560px) { .ambience { padding: 0; width: 44px; justify-content: center; } .ambience .amb-label { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ambience .amb-on i, .ambience.waiting { animation: none; } .ambience .amb-on i { height: 70%; } }
 
-/* Reading bundles */
+/* Helpers */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.bundle-form { max-width: 760px; margin: 26px auto 0; }
-.bundle-grid { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
-.bundle { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 26px 12px 20px; cursor: pointer;
-  border: 1px solid rgba(248, 215, 148, 0.25); border-radius: 18px; background: rgba(23, 38, 33, 0.65); transition: border-color 0.25s, box-shadow 0.25s, transform 0.25s; }
-.bundle input { position: absolute; opacity: 0; pointer-events: none; }
-.bundle:hover { border-color: rgba(248, 215, 148, 0.55); }
-.bundle:has(input:checked) { border-color: var(--gold); box-shadow: 0 0 30px rgba(248, 215, 148, 0.25), inset 0 0 24px rgba(248, 215, 148, 0.08); transform: translateY(-3px); }
-.bundle:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 3px; }
-.bundle-flag { position: absolute; top: -1px; right: -1px; font-size: 0.66rem; letter-spacing: 0.1em; text-transform: uppercase; padding: 5px 10px; border-radius: 0 18px 0 12px; background: var(--gold); color: #1b1f1c; }
-.bundle-save { font-size: 0.78rem; padding: 3px 10px; border-radius: 999px; background: rgba(150, 190, 120, 0.18); color: #b9d99a; }
-.bundle-save.ghost { background: transparent; color: var(--muted); }
-.bundle-n { font-family: "IM Fell English", serif; font-size: 3rem; line-height: 1; color: var(--gold); margin-top: 6px; }
-.bundle-unit { font-size: 0.75rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
-.bundle-price { font-size: 1.35rem; margin-top: 8px; }
-.credits-left .bundle-n { font-size: 4rem; }
-.asked-list { list-style: none; padding: 0; display: grid; gap: 10px; }
-.asked-list li { padding: 14px 18px; }
-@media (max-width: 700px) { .bundle-grid { grid-template-columns: repeat(2, 1fr); } }
-.bundle.popular .bundle-save { margin-top: 8px; }
